@@ -2,11 +2,14 @@
 .env
 .pre-commit-config.yaml
 # terraform
-.tfvars
-.terraform
+*.tfvars
+*.tfvars.json
+.terraform/
 *.tfstate
 *.tfstate.*
 *.tfstate.backup
 *.tfplan
 crash.log
 crash.*.log
+# ansible
+*.retry
