@@ -19,7 +19,7 @@ resource "proxmox_virtual_environment_container" "blocky" {
     cores = 1
   }
   memory {
-    dedicated = 512 # Blockyは非常に軽量なため512MBで十分
+    dedicated = 256
   }
   disk {
     datastore_id = "local-lvm"
