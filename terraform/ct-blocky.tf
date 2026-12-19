@@ -33,6 +33,10 @@ resource "proxmox_virtual_environment_container" "blocky" {
     name   = "eth0"
     bridge = "vmbr0"
   }
+  unprivileged = true
+  features {
+    nesting = true
+  }
 }
 
 resource "proxmox_virtual_environment_download_file" "debian_13_lxc" {
