@@ -13,24 +13,24 @@ bootstrapDns:
   - upstream: tcp+udp:[2620:fe::10]:53
   - upstream: tcp+udp:[2620:fe::fe:10]:53
 
+
 blocking:
   denylists:
-    # 汎用・広告・トラッカーブロック (HaGeZi Normal)
     ads:
-      - https://adguardteam.github.io/HostlistsRegistry/assets/filter_34.txt
-    # OS・デバイス別テレメトリ / トラッカー
-    smarttv:
-      - https://adguardteam.github.io/HostlistsRegistry/assets/filter_7.txt
+      - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/multi-onlydomains.txt
     windows:
-      - https://adguardteam.github.io/HostlistsRegistry/assets/filter_63.txt
+      - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.winoffice-onlydomains.txt
     apple:
-      - https://adguardteam.github.io/HostlistsRegistry/assets/filter_67.txt
+      - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.apple-onlydomains.txt
+    smarttv:
+      - https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/SmartTV.txt
+
   clientGroupsBlock:
     default:
       - ads
-      - smarttv
       - windows
       - apple
+      - smarttv
 
 prometheus:
   enable: false
