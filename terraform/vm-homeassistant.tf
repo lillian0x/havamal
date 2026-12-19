@@ -16,10 +16,9 @@ resource "proxmox_virtual_environment_vm" "homeassistant" {
     "scsi0",
   ]
   delete_unreferenced_disks_on_destroy = true
-  keyboard_layout                      = "en-us"
   machine                              = "q35"
   migrate                              = false
-  on_boot                              = true
+  on_boot                              = false
   protection                           = false
   purge_on_destroy                     = true
   reboot                               = false
