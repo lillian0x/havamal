@@ -26,7 +26,7 @@ resource "proxmox_virtual_environment_vm" "k3s_worker_3" {
   disk {
     datastore_id = "local-lvm"
     interface    = "scsi0"
-    size         = 64
+    size         = 128
   }
 
   network_device {
