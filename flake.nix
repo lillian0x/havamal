@@ -27,11 +27,6 @@
       in {
         _module.args.pkgs = import nixpkgs {
           inherit system;
-          config = {
-            allowUnfreePredicate = pkg:
-              builtins.elem (nixpkgs.lib.getName pkg) [
-              ];
-          };
         };
         pre-commit.settings.hooks = {
           alejandra = {
@@ -53,6 +48,7 @@
             [
               opentofu
               terraform-ls
+              ansible
             ]
             ++ config.pre-commit.settings.enabledPackages;
         };

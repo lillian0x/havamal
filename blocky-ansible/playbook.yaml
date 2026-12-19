@@ -1,0 +1,67 @@
+- name: Setup Blocky DNS on Debian 13 LXC
+  hosts: blocky
+  become: true
+  vars:
+    blocky_version: "0.38.0"
+  tasks:
+    - name: Install required packages
+      ansible.builtin.apt:
+        name:
+          - curl
+          - tar
+          - ca-certificates
+        state: present
+        update_cache: true
+
+    - name: Download and extract Blocky
+      ansible.builtin.unarchive:
+        src: "https://github.com/0xERR0R/blocky/releases/download/v{{ blocky_version }}/blocky_v{{ blocky_version }}_Linux_x86_64.tar.gz"
+        dest: /usr/local/bin/
+        remote_src: true
+        include:
+          - blocky
+        mode: '0755'
+
+    - name: Create config directory
+      ansible.builtin.file:
+        path: /etc/blocky
+        state: directory
+        mode: '0755'
+
+    - name: Deploy Blocky config.yaml
+      ansible.builtin.template:
+        src: templates/config.yaml.j2
+        dest: /etc/blocky/config.yaml
+        mode: '0644'
+      notify: Restart Blocky
+
+    - name: Create systemd service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/blocky.service
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Blocky DNS Proxy
+          After=network.target
+
+          [Service]
+          ExecStart=/usr/local/bin/blocky --config /etc/blocky/config.yaml
+          Restart=always
+          User=root
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart Blocky
+
+    - name: Enable and start Blocky
+      ansible.builtin.systemd:
+        name: blocky
+        daemon_reload: true
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart Blocky
+      ansible.builtin.systemd:
+        name: blocky
+        state: restarted

@@ -1,0 +1,19 @@
+ports:
+  dns: 53
+
+upstreams:
+  groups:
+    default:
+      - https://dns.quad9.net/dns-query
+      - https://cloudflare-dns.com/dns-query
+
+blocking:
+  denylists:
+    ads:
+      - https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
+  clientGroupsBlock:
+    default:
+      - ads
+
+prometheus:
+  enable: false

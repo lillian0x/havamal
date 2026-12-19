@@ -19,6 +19,7 @@ OpenTofu configuration for managing VMs and LXC containers on a Proxmox VE host,
 | VM  | 109 | k3s-worker-3  | k3s worker |
 | LXC | 102 | adguard       | DNS / ad blocking |
 | LXC | 106 | wireguard     | VPN |
+| LXC | 107 | bloky         | DNS / Ad blocking |
 
 ## Requirements
 
