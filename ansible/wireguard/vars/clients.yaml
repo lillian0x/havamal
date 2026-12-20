@@ -1,0 +1,7 @@
+wg_clients:
+  - name: "laptop"
+    public_key: "tGI5yQJwiDHXRkSO2l4iZmyORFg+4mOMmKYpxU13VEA="
+    allowed_ips: "10.0.0.2/32"
+  - name: "tablet"
+    public_key: "LAxm/HSoLpfjJu/Y2Y1TcQzjxJPDEZkWuSpdIvQGzXc="
+    allowed_ips: "10.0.0.3/24"

@@ -1,0 +1,88 @@
+- name: Setup native WireGuard on Debian LXC
+  hosts: wireguard
+  become: true
+  vars_files:
+    - vars/clients.yaml
+  vars:
+    wg_interface: "wg0"
+    wg_port: 51820
+    wg_server_address: "10.0.0.1/24"
+    wan_interface: "eth0"
+
+  tasks:
+    - name: Enable IPv4 forwarding
+      ansible.posix.sysctl:
+        name: net.ipv4.ip_forward
+        value: '1'
+        sysctl_file: /etc/sysctl.d/99-wireguard.conf
+        reload: true
+
+    - name: Install wireguard and iptables
+      ansible.builtin.apt:
+        name:
+          - wireguard
+          - iptables
+          - qrencode
+        state: present
+        update_cache: true
+
+    - name: Generate server private key (if not exists)
+      ansible.builtin.shell: wg genkey > /etc/wireguard/server_private.key
+      args:
+        creates: /etc/wireguard/server_private.key
+
+    - name: Set permissions on server private key
+      ansible.builtin.file:
+        path: /etc/wireguard/server_private.key
+        mode: '0600'
+
+    - name: Generate server public key
+      ansible.builtin.shell: wg pubkey < /etc/wireguard/server_private.key > /etc/wireguard/server_public.key
+      args:
+        creates: /etc/wireguard/server_public.key
+
+    - name: Read server private key
+      ansible.builtin.slurp:
+        src: /etc/wireguard/server_private.key
+      register: wg_privkey
+
+    - name: Read server public key
+      ansible.builtin.slurp:
+        src: /etc/wireguard/server_public.key
+      register: wg_pubkey
+
+    - name: Deploy wg0.conf
+      ansible.builtin.copy:
+        dest: "/etc/wireguard/{{ wg_interface }}.conf"
+        mode: '0600'
+        content: |
+          [Interface]
+          Address = {{ wg_server_address }}
+          ListenPort = {{ wg_port }}
+          PrivateKey = {{ wg_privkey.content | b64decode | trim }}
+          PostUp = iptables -t nat -A POSTROUTING -o {{ wan_interface }} -j MASQUERADE
+          PostDown = iptables -t nat -D POSTROUTING -o {{ wan_interface }} -j MASQUERADE
+          {% for client in wg_clients %}
+
+          # {{ client.name }}
+          [Peer]
+          PublicKey = {{ client.public_key }}
+          AllowedIPs = {{ client.allowed_ips }}
+          {% endfor %}
+      notify: Sync WireGuard config
+
+    - name: Enable and start WireGuard service
+      ansible.builtin.systemd:
+        name: "wg-quick@{{ wg_interface }}"
+        enabled: true
+        state: started
+
+    - name: Show server public key (for client config)
+      ansible.builtin.debug:
+        msg: "Server Public Key: {{ wg_pubkey.content | b64decode | trim }}"
+
+  handlers:
+    - name: Sync WireGuard config
+      ansible.builtin.shell:
+        cmd: "wg syncconf {{ wg_interface }} <(wg-quick strip {{ wg_interface }})"
+        executable: /bin/bash
