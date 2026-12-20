@@ -132,18 +132,61 @@
       run_once: true
 
   tasks:
-    - name: Create k3s config directory
+    - name: Create k3s config and logs directories
       file:
-        path: /etc/rancher/k3s
+        path: "{{ item }}"
         state: directory
-        mode: '0755'
+        mode: '0700'
+      loop:
+        - /etc/rancher/k3s
+        - /var/lib/rancher/k3s/server/logs
+
+    - name: Deploy audit policy (audit.yaml)
+      copy:
+        dest: /etc/rancher/k3s/audit.yaml
+        mode: '0600'
+        content: |
+          apiVersion: audit.k8s.io/v1
+          kind: Policy
+          rules:
+            - level: Metadata
+      register: k3s_audit_config
+
+    - name: Deploy Pod Security Admission config (psa.yaml)
+      copy:
+        dest: /etc/rancher/k3s/psa.yaml
+        mode: '0600'
+        content: |
+          apiVersion: apiserver.config.k8s.io/v1
+          kind: AdmissionConfiguration
+          plugins:
+            - name: PodSecurity
+              configuration:
+                apiVersion: pod-security.admission.config.k8s.io/v1beta1
+                kind: PodSecurityConfiguration
+                defaults:
+                  enforce: "baseline"
+                  enforce-version: "latest"
+                  audit: "restricted"
+                  audit-version: "latest"
+                  warn: "restricted"
+                  warn-version: "latest"
+                exemptions:
+                  usernames: []
+                  runtimeClasses: []
+                  namespaces:
+                    - kube-system
+                    - longhorn-system
+                    - cis-operator-system
+      register: k3s_psa_config
 
     - name: Deploy k3s config.yaml
       copy:
         dest: /etc/rancher/k3s/config.yaml
         mode: '0600'
         content: |
-          write-kubeconfig-mode: "0644"
+          write-kubeconfig-mode: "0600"
+          profile: "cis"
           protect-kernel-defaults: true
           secrets-encryption: true
           node-name: "{{ inventory_hostname }}"
@@ -154,6 +197,16 @@
             - "{{ k3s_internal_ip }}"
           disable:
             - servicelb
+          kube-apiserver-arg:
+            - "audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log"
+            - "audit-log-maxage=30"
+            - "audit-log-maxbackup=10"
+            - "audit-log-maxsize=100"
+            - "audit-policy-file=/etc/rancher/k3s/audit.yaml"
+            - "admission-control-config-file=/etc/rancher/k3s/psa.yaml"
+          kubelet-arg:
+            - "anonymous-auth=false"
+            - "protect-kernel-defaults=true"
           {% if k3s_role == 'init' %}
           cluster-init: true
           {% endif %}
@@ -179,7 +232,9 @@
       systemd:
         name: k3s
         state: restarted
-      when: k3s_bin.stat.exists and k3s_config.changed
+      when:
+        - k3s_bin.stat.exists
+        - k3s_config.changed or k3s_audit_config.changed or k3s_psa_config.changed
 
     - name: Wait for local k3s API server to be ready
       wait_for:
