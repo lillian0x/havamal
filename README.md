@@ -12,11 +12,11 @@ OpenTofu configuration for managing VMs and LXC containers on a Proxmox VE host,
 |------|-----|------|---------|
 | VM  | 100 | meissa-pbs    | Proxmox Backup Server |
 | VM  | 101 | homeassistant | Home Assistant OS |
-| VM  | 103 | k3s-control-1 | k3s control plane |
+| VM  | 102 | k3s-master-1 | k3s control plane |
 | VM  | 104 | nfs-host      | RustFS / NFS storage host |
 | VM  | 105 | llm           | LLM workloads (GPU passthrough) |
-| VM  | 108 | k3s-worker-2  | k3s worker |
-| VM  | 109 | k3s-worker-3  | k3s worker |
+| VM  | 108 | k3s-maser-2  | k3s control plane |
+| VM  | 110 | k3s-master-3  | k3s control plane |
 | LXC | 106 | wireguard     | VPN |
 | LXC | 107 | bloky         | DNS / Ad blocking |
 
