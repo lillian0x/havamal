@@ -1,0 +1,6 @@
+blocky:
+  hosts:
+    dns-blocky:
+      ansible_host: 192.168.0.107
+      ansible_user: root
+      ansible_python_interpreter: /usr/bin/python3.13
