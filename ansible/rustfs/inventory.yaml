@@ -1,0 +1,7 @@
+all:
+  children:
+    rustfs_nodes:
+      hosts:
+        rustfs-node-01:
+          ansible_host: 192.168.0.104
+          ansible_user: lillian

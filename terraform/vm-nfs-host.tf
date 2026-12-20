@@ -1,19 +1,16 @@
 resource "proxmox_virtual_environment_vm" "nfs_host" {
-  node_name   = "betelgeuse"
-  vm_id       = 104
-  name        = "nfs-host"
-  description = "<a href='http://192.168.0.104:9001' target='_blank' rel='noopener noreferrer'>\n  Open RustFS\n</a>"
-  on_boot     = true
+  node_name = "betelgeuse"
+  vm_id     = 104
+  name      = "nfs-host"
+  on_boot   = true
 
   operating_system {
     type = "l26"
   }
 
   cpu {
-    cores   = 1
-    sockets = 1
-    type    = "x86-64-v2-AES"
-    numa    = false
+    cores = 1
+    type  = "x86-64-v2-AES"
   }
 
   memory {
@@ -21,7 +18,6 @@ resource "proxmox_virtual_environment_vm" "nfs_host" {
   }
 
   scsi_hardware = "virtio-scsi-single"
-  boot_order    = ["scsi0", "net0"]
 
   disk {
     datastore_id = "local-lvm"
@@ -55,10 +51,6 @@ resource "proxmox_virtual_environment_vm" "nfs_host" {
     model       = "virtio"
     mac_address = "BC:24:11:9B:88:92"
     firewall    = true
-  }
-
-  serial_device {
-    device = "socket"
   }
 
   lifecycle {

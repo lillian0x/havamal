@@ -1,0 +1,198 @@
+- name: Manage existing RustFS and NFS server VM
+  hosts: rustfs_nodes
+  become: true
+
+  vars:
+    nfs_export_line: "/mnt/hdd 192.168.10.0/24(rw,sync,no_subtree_check,no_root_squash)"
+    rustfs_bin_path: /usr/local/bin/rustfs
+    rustfs_data_dir: /data/rustfs0
+    rustfs_log_dir: /var/log/rustfs
+    rustfs_port: 9000
+    rustfs_console_port: 9001
+    rustfs_pkg_url: "https://dl.rustfs.com/artifacts/rustfs/release/rustfs-linux-x86_64-gnu-latest.zip"
+
+  handlers:
+    - name: Reload NFS exports
+      ansible.builtin.command: exportfs -ra
+
+    - name: Reload systemd and restart rustfs
+      ansible.builtin.systemd:
+        name: rustfs
+        daemon_reload: true
+        state: restarted
+
+  tasks:
+    - name: Load RustFS secrets from SOPS
+      community.sops.load_vars:
+        file: vars/secrets.sops.yaml
+
+    - name: Ensure mount and log directories exist
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /mnt/hdd, mode: "0750" }
+        - { path: "{{ rustfs_data_dir }}", mode: "0755" }
+        - { path: "{{ rustfs_log_dir }}", mode: "0755" }
+
+    - name: Ensure btrfs HDD is mounted and persisted in /etc/fstab
+      ansible.posix.mount:
+        src: "UUID=d8948d5b-5735-48d2-acdc-81a1c61948e6"
+        path: /mnt/hdd
+        fstype: btrfs
+        opts: "defaults,compress=zstd,noatime"
+        dump: "0"
+        passno: "0"
+        state: mounted
+
+    - name: Ensure xfs RustFS disk is mounted and persisted in /etc/fstab
+      ansible.posix.mount:
+        src: "UUID=fdbfb50d-00b5-4ce0-ba77-33268aeb32e8"
+        path: "{{ rustfs_data_dir }}"
+        fstype: xfs
+        opts: "defaults,noatime"
+        dump: "0"
+        passno: "2"
+        state: mounted
+
+    - name: Ensure NFS server package is installed
+      ansible.builtin.apt:
+        name: nfs-kernel-server
+        state: present
+        update_cache: false
+
+    - name: Ensure /etc/exports contains the NFS share
+      ansible.builtin.lineinfile:
+        path: /etc/exports
+        regexp: "^/mnt/hdd\\s+"
+        line: "{{ nfs_export_line }}"
+        state: present
+        create: true
+        mode: "0644"
+      notify: Reload NFS exports
+
+    - name: Ensure nfs-kernel-server service is enabled and running
+      ansible.builtin.service:
+        name: nfs-kernel-server
+        state: started
+        enabled: true
+
+    - name: Check if RustFS binary already exists
+      ansible.builtin.stat:
+        path: "{{ rustfs_bin_path }}"
+      register: rustfs_bin_stat
+
+    - name: Install unzip for extracting RustFS package
+      ansible.builtin.apt:
+        name: unzip
+        state: present
+        update_cache: false
+      when: not rustfs_bin_stat.stat.exists
+
+    - name: Download and install RustFS binary
+      when: not rustfs_bin_stat.stat.exists
+      block:
+        - name: Create temporary directory
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: rustfs
+          register: rustfs_tmp
+
+        - name: Download RustFS archive
+          ansible.builtin.get_url:
+            url: "{{ rustfs_pkg_url }}"
+            dest: "{{ rustfs_tmp.path }}/rustfs.zip"
+            mode: "0644"
+
+        - name: Extract RustFS archive
+          ansible.builtin.unarchive:
+            src: "{{ rustfs_tmp.path }}/rustfs.zip"
+            dest: "{{ rustfs_tmp.path }}"
+            remote_src: true
+
+        - name: Find extracted rustfs binary
+          ansible.builtin.find:
+            paths: "{{ rustfs_tmp.path }}"
+            patterns: "rustfs"
+            recurse: true
+            file_type: file
+          register: rustfs_found
+
+        - name: Copy rustfs binary to destination
+          ansible.builtin.copy:
+            src: "{{ rustfs_found.files[0].path }}"
+            dest: "{{ rustfs_bin_path }}"
+            mode: "0755"
+            remote_src: true
+          notify: Reload systemd and restart rustfs
+      always:
+        - name: Clean up temporary directory
+          ansible.builtin.file:
+            path: "{{ rustfs_tmp.path }}"
+            state: absent
+          when: rustfs_tmp.path is defined
+
+    - name: Deploy RustFS systemd unit file
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/rustfs.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=RustFS Object Storage Server
+          Documentation=https://rustfs.com/docs/
+          After=network-online.target
+          Wants=network-online.target
+          [Service]
+          Type=notify
+          NotifyAccess=main
+          User=root
+          Group=root
+          WorkingDirectory=/usr/local
+          EnvironmentFile=-/etc/default/rustfs
+          ExecStart={{ rustfs_bin_path }}
+          LimitNOFILE=1048576
+          LimitNPROC=32768
+          TasksMax=infinity
+          Restart=always
+          RestartSec=10s
+          OOMScoreAdjust=-1000
+          SendSIGKILL=no
+          TimeoutStartSec=30s
+          TimeoutStopSec=30s
+          NoNewPrivileges=true
+          ProtectHome=true
+          PrivateTmp=true
+          PrivateDevices=true
+          ProtectClock=true
+          ProtectKernelTunables=true
+          ProtectKernelModules=true
+          ProtectControlGroups=true
+          RestrictSUIDSGID=true
+          RestrictRealtime=true
+          [Install]
+          WantedBy=multi-user.target
+      notify: Reload systemd and restart rustfs
+
+    - name: Deploy /etc/default/rustfs
+      ansible.builtin.copy:
+        dest: /etc/default/rustfs
+        mode: "0600"
+        content: |
+          RUSTFS_ACCESS_KEY={{ RUSTFS_ACCESS_KEY }}
+          RUSTFS_SECRET_KEY={{ RUSTFS_SECRET_KEY }}
+          RUSTFS_SSE_S3_MASTER_KEY={{ RUSTFS_SSE_S3_MASTER_KEY }}
+          RUSTFS_VOLUMES="{{ rustfs_data_dir }}"
+          RUSTFS_ADDRESS=":{{ rustfs_port }}"
+          RUSTFS_CONSOLE_ADDRESS=":{{ rustfs_console_port }}"
+          RUSTFS_CONSOLE_ENABLE=true
+          RUSTFS_OBS_LOGGER_LEVEL=error
+          RUSTFS_OBS_LOG_DIRECTORY="{{ rustfs_log_dir }}/"
+      no_log: true
+      notify: Reload systemd and restart rustfs
+
+    - name: Ensure RustFS service is enabled and running
+      ansible.builtin.service:
+        name: rustfs
+        state: started
+        enabled: true
