@@ -28,7 +28,7 @@
 
     - name: Load WireGuard secrets from SOPS
       community.sops.load_vars:
-        file: vars/secrets.enc.yaml
+        file: vars/secrets.sops.yaml
 
     - name: Deploy server private key
       ansible.builtin.copy:

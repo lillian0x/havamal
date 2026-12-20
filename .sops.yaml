@@ -1,5 +1,5 @@
 creation_rules:
-  - path_regex: .*\.enc\.(yaml|json|env)$
+  - path_regex: .*\.sops\.(yaml|json|env)$
     age: >-
       age13c9q9vvmf8d6l3qdj5cd97e4fhxx58wx2rl7h3guwvc8t5wycejqw6pqtx,
       age1xcg9rj27dc8wn39jttvnu55vl4sg08zppsm59409f0x0hn0tvs2q89zgc0
