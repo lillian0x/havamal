@@ -6,7 +6,14 @@
     k3s_vip_cidr: "24"
     haproxy_frontend_port: 16443
     keepalived_vrid: 51
-    keepalived_auth_pass: "k3s_ha"
+
+  pre_tasks:
+    - name: Load encrypted secrets with SOPS
+      community.sops.load_vars:
+        file: secret.sops.yaml
+      delegate_to: localhost
+      become: false
+      run_once: true
 
   tasks:
     - name: Install keepalived and haproxy
@@ -60,7 +67,7 @@
     - name: Configure Keepalived
       copy:
         dest: /etc/keepalived/keepalived.conf
-        mode: '0644'
+        mode: '0600'
         content: |
           vrrp_script check_haproxy {
               script "/usr/bin/killall -0 haproxy"
@@ -85,6 +92,7 @@
                   check_haproxy
               }
           }
+      no_log: true
       notify: Restart keepalived
 
     - name: Ensure keepalived and haproxy are enabled and started
