@@ -1,40 +1,48 @@
 variable "k3s_nodes" {
   type = map(object({
-    vm_id     = number
-    ip_mgmt   = string
-    ip_nfs    = string
-    role      = string
-    cores     = number
-    memory    = number
-    disk_size = number
+    vm_id               = number
+    ip_mgmt             = string
+    ip_nfs              = string
+    role                = string
+    cores               = number
+    memory              = number
+    disk_size           = number
+    keepalived_state    = string
+    keepalived_priority = number
   }))
   default = {
     "k3s-master-1" = {
-      vm_id     = 102,
-      ip_mgmt   = "192.168.0.102",
-      ip_nfs    = "192.168.10.102",
-      role      = "join",
-      cores     = 2,
-      memory    = 8192,
-      disk_size = 100
+      vm_id               = 102,
+      ip_mgmt             = "192.168.0.102",
+      ip_nfs              = "192.168.10.102",
+      role                = "init",
+      cores               = 2,
+      memory              = 8192,
+      disk_size           = 100
+      keepalived_state    = "MASTER"
+      keepalived_priority = 101
     }
     "k3s-master-2" = {
-      vm_id     = 110,
-      ip_mgmt   = "192.168.0.110",
-      ip_nfs    = "192.168.10.110",
-      role      = "join",
-      cores     = 2,
-      memory    = 8192,
-      disk_size = 100
+      vm_id               = 110,
+      ip_mgmt             = "192.168.0.110",
+      ip_nfs              = "192.168.10.110",
+      role                = "join",
+      cores               = 2,
+      memory              = 8192,
+      disk_size           = 100
+      keepalived_state    = "BACKUP"
+      keepalived_priority = 100
     }
     "k3s-master-3" = {
-      vm_id     = 108,
-      ip_mgmt   = "192.168.0.108",
-      ip_nfs    = "192.168.10.108",
-      role      = "join",
-      cores     = 2,
-      memory    = 8192,
-      disk_size = 100
+      vm_id               = 108,
+      ip_mgmt             = "192.168.0.108",
+      ip_nfs              = "192.168.10.108",
+      role                = "join",
+      cores               = 2,
+      memory              = 8192,
+      disk_size           = 100
+      keepalived_state    = "BACKUP"
+      keepalived_priority = 99
     }
   }
 }
@@ -111,11 +119,13 @@ resource "local_file" "k3s_ansible_inventory" {
         k3s_servers = {
           hosts = {
             for name, node in var.k3s_nodes : name => {
-              ansible_host      = node.ip_mgmt
-              ansible_user      = "ubuntu"
-              k3s_role          = node.role
-              k3s_internal_ip   = node.ip_mgmt
-              k3s_flannel_iface = "eth0"
+              ansible_host        = node.ip_mgmt
+              ansible_user        = "ubuntu"
+              k3s_role            = node.role
+              k3s_internal_ip     = node.ip_mgmt
+              k3s_flannel_iface   = "eth0"
+              keepalived_state    = node.keepalived_state
+              keepalived_priority = node.keepalived_priority
             }
           }
         }

@@ -7,16 +7,22 @@
           "ansible_user": "ubuntu"
           "k3s_flannel_iface": "eth0"
           "k3s_internal_ip": "192.168.0.102"
-          "k3s_role": "join"
+          "k3s_role": "init"
+          "keepalived_priority": 101
+          "keepalived_state": "MASTER"
         "k3s-master-2":
           "ansible_host": "192.168.0.110"
           "ansible_user": "ubuntu"
           "k3s_flannel_iface": "eth0"
           "k3s_internal_ip": "192.168.0.110"
           "k3s_role": "join"
+          "keepalived_priority": 100
+          "keepalived_state": "BACKUP"
         "k3s-master-3":
           "ansible_host": "192.168.0.108"
           "ansible_user": "ubuntu"
           "k3s_flannel_iface": "eth0"
           "k3s_internal_ip": "192.168.0.108"
           "k3s_role": "join"
+          "keepalived_priority": 99
+          "keepalived_state": "BACKUP"

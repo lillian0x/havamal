@@ -1,9 +1,119 @@
-- name: Setup k3s HA Cluster (Ubuntu 26.04 / Multi-NIC / Longhorn)
+- name: Setup Keepalived and HAProxy on k3s masters
   hosts: k3s_servers
   become: true
   vars:
+    k3s_api_vip: "192.168.0.99"
+    k3s_vip_cidr: "24"
+    haproxy_frontend_port: 16443
+    keepalived_vrid: 51
+    keepalived_auth_pass: "k3s_ha"
+
+  tasks:
+    - name: Install keepalived and haproxy
+      apt:
+        name:
+          - keepalived
+          - haproxy
+          - psmisc # killall コマンド用
+        state: present
+        update_cache: true
+
+    - name: Allow binding to non-local IP (required for VIP)
+      sysctl:
+        name: net.ipv4.ip_nonlocal_bind
+        value: '1'
+        state: present
+        reload: true
+
+    - name: Configure HAProxy
+      copy:
+        dest: /etc/haproxy/haproxy.cfg
+        mode: '0644'
+        content: |
+          global
+              log /dev/log local0
+              chroot /var/lib/haproxy
+              user haproxy
+              group haproxy
+              daemon
+
+          defaults
+              log global
+              mode tcp
+              option tcplog
+              timeout connect 5000ms
+              timeout client  50000ms
+              timeout server  50000ms
+
+          frontend k3s_api_frontend
+              bind *:{{ haproxy_frontend_port }}
+              default_backend k3s_api_backend
+
+          backend k3s_api_backend
+              balance roundrobin
+              option tcp-check
+          {% for host in groups['k3s_servers'] %}
+              server {{ host }} {{ hostvars[host]['k3s_internal_ip'] }}:6443 check fall 3 rise 2
+          {% endfor %}
+      notify: Restart haproxy
+
+    - name: Configure Keepalived
+      copy:
+        dest: /etc/keepalived/keepalived.conf
+        mode: '0644'
+        content: |
+          vrrp_script check_haproxy {
+              script "/usr/bin/killall -0 haproxy"
+              interval 2
+              weight 2
+          }
+
+          vrrp_instance VI_1 {
+              state {{ keepalived_state }}
+              interface {{ k3s_flannel_iface }}
+              virtual_router_id {{ keepalived_vrid }}
+              priority {{ keepalived_priority }}
+              advert_int 1
+              authentication {
+                  auth_type PASS
+                  auth_pass {{ keepalived_auth_pass }}
+              }
+              virtual_ipaddress {
+                  {{ k3s_api_vip }}/{{ k3s_vip_cidr }}
+              }
+              track_script {
+                  check_haproxy
+              }
+          }
+      notify: Restart keepalived
+
+    - name: Ensure keepalived and haproxy are enabled and started
+      systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - haproxy
+        - keepalived
+
+  handlers:
+    - name: Restart haproxy
+      systemd:
+        name: haproxy
+        state: restarted
+
+    - name: Restart keepalived
+      systemd:
+        name: keepalived
+        state: restarted
+- name: 2. Setup k3s HA Cluster (Init & Join)
+  hosts: k3s_servers
+  become: true
+  serial: 1  # initノードから確実に順番に構築・再起動するため1台ずつ実行
+  vars:
     k3s_version: "v1.36.4+k3s1"
-    k3s_server_url: "https://192.168.0.102:6443"
+    k3s_api_vip: "192.168.0.99"
+    k3s_server_url: "https://{{ k3s_api_vip }}:16443"
 
   pre_tasks:
     - name: Load encrypted secrets with SOPS
@@ -31,6 +141,9 @@
           node-name: "{{ inventory_hostname }}"
           node-ip: "{{ k3s_internal_ip }}"
           flannel-iface: "{{ k3s_flannel_iface }}"
+          tls-san:
+            - "{{ k3s_api_vip }}"
+            - "{{ k3s_internal_ip }}"
           disable:
             - servicelb
           {% if k3s_role == 'init' %}
@@ -40,6 +153,7 @@
           server: "{{ k3s_server_url }}"
           {% endif %}
           token: "{{ k3s_token }}"
+      register: k3s_config
 
     - name: Check if k3s is already installed
       stat:
@@ -52,3 +166,16 @@
         INSTALL_K3S_VERSION="{{ k3s_version }}"
         sh -s - server
       when: not k3s_bin.stat.exists
+
+    - name: Restart k3s if config changed (existing node)
+      systemd:
+        name: k3s
+        state: restarted
+      when: k3s_bin.stat.exists and k3s_config.changed
+
+    - name: Wait for local k3s API server to be ready
+      wait_for:
+        host: "{{ k3s_internal_ip }}"
+        port: 6443
+        delay: 5
+        timeout: 120
