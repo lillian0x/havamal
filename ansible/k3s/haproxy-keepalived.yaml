@@ -22,8 +22,19 @@
           - keepalived
           - haproxy
           - psmisc # killall コマンド用
+          - unattended-upgrades
         state: present
         update_cache: true
+
+    - name: Enable automatic security updates
+      copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
 
     - name: Allow binding to non-local IP (required for VIP)
       sysctl:
@@ -36,6 +47,7 @@
       copy:
         dest: /etc/haproxy/haproxy.cfg
         mode: '0644'
+        validate: "/usr/sbin/haproxy -c -f %s"
         content: |
           global
               log /dev/log local0
@@ -43,11 +55,13 @@
               user haproxy
               group haproxy
               daemon
+              maxconn 2000
 
           defaults
               log global
               mode tcp
               option tcplog
+              option dontlognull
               timeout connect 5000ms
               timeout client  50000ms
               timeout server  50000ms
@@ -71,9 +85,10 @@
         mode: '0600'
         content: |
           vrrp_script check_haproxy {
-              script "/usr/bin/killall -0 haproxy"
-              script "/usr/bin/sh -c 'ss -tln | grep -q :{{ haproxy_frontend_port }} '"
+              script "/usr/bin/sh -c 'killall -0 haproxy && ss -tln | grep -q :{{ haproxy_frontend_port }} '"
               interval 2
+              fall 2
+              rise 2
               weight 2
           }
 
