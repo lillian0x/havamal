@@ -8,6 +8,10 @@ resource "proxmox_virtual_environment_vm" "nfs_host" {
     type = "l26"
   }
 
+  agent {
+    enabled = true
+  }
+
   cpu {
     cores = 1
     type  = "x86-64-v2-AES"
