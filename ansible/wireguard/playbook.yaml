@@ -1,4 +1,4 @@
-- name: Setup native WireGuard on Debian LXC
+- name: Setup and Harden native WireGuard on Debian LXC (nftables only)
   hosts: wireguard
   become: true
   vars_files:
@@ -6,45 +6,129 @@
   vars:
     wg_interface: "wg0"
     wg_port: 51820
+    wg_subnet: "10.0.0.0/24"
     wg_server_address: "10.0.0.1/24"
     wan_interface: "eth0"
+    mgmt_cidr: "192.168.0.0/24"
 
   tasks:
-    - name: Enable IPv4 forwarding
+    - name: Apply sysctl hardening and IPv4 forwarding
       ansible.posix.sysctl:
-        name: net.ipv4.ip_forward
-        value: '1'
-        sysctl_file: /etc/sysctl.d/99-wireguard.conf
+        name: "{{ item.name }}"
+        value: "{{ item.value }}"
+        sysctl_file: /etc/sysctl.d/99-wireguard-hardening.conf
         reload: true
+      loop:
+        - { name: 'net.ipv4.ip_forward', value: '1' }
+        - { name: 'net.ipv4.conf.all.accept_redirects', value: '0' }
+        - { name: 'net.ipv4.conf.default.accept_redirects', value: '0' }
+        - { name: 'net.ipv4.conf.all.send_redirects', value: '0' }
+        - { name: 'net.ipv4.conf.all.accept_source_route', value: '0' }
+        - { name: 'net.ipv4.conf.all.rp_filter', value: '2' }
 
-    - name: Install wireguard and iptables
+    - name: Install WireGuard, nftables, and unattended-upgrades
       ansible.builtin.apt:
         name:
-          - wireguard
-          - iptables
+          - wireguard-tools
+          - nftables
           - qrencode
+          - unattended-upgrades
         state: present
         update_cache: true
+
+    - name: Remove ufw if present to avoid conflicts
+      ansible.builtin.apt:
+        name: ufw
+        state: absent
+        purge: true
+
+    - name: Enable automatic security updates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        mode: '0644'
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Deploy nftables configuration
+      ansible.builtin.copy:
+        dest: /etc/nftables.conf
+        mode: '0600'
+        content: |
+          #!/usr/sbin/nft -f
+          flush ruleset
+
+          table inet filter {
+              chain input {
+                  type filter hook input priority filter; policy drop;
+
+                  # ループバック・既存接続を許可
+                  iif "lo" accept
+                  ct state established,related accept
+                  ct state invalid drop
+
+                  # ICMP（ping等）を許可（不要なら削除可）
+                  ip protocol icmp limit rate 5/second accept
+                  ip6 nexthdr icmpv6 limit rate 5/second accept
+
+                  # WireGuardポートを許可
+                  udp dport {{ wg_port }} accept
+
+                  # SSHは管理用LANからのみ許可
+                  ip saddr {{ mgmt_cidr }} tcp dport 22 accept
+              }
+
+              chain forward {
+                  type filter hook forward priority filter; policy drop;
+
+                  ct state established,related accept
+                  ct state invalid drop
+
+                  # VPNクライアントからの外向き通信を許可
+                  iifname "{{ wg_interface }}" oifname "{{ wan_interface }}" ip saddr {{ wg_subnet }} accept
+              }
+
+              chain output {
+                  type filter hook output priority filter; policy accept;
+              }
+          }
+
+          table ip nat {
+              chain postrouting {
+                  type nat hook postrouting priority srcnat; policy accept;
+
+                  # VPNサブネットのみMASQUERADE
+                  ip saddr {{ wg_subnet }} oifname "{{ wan_interface }}" masquerade
+              }
+          }
+        validate: "/usr/sbin/nft -cf %s"
+      notify: Reload nftables
+
+    - name: Enable and start nftables service
+      ansible.builtin.systemd:
+        name: nftables
+        enabled: true
+        state: started
+
+    - name: Harden SSH configuration
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        mode: '0644'
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin prohibit-password
+          X11Forwarding no
+          AllowAgentForwarding no
+          AllowTcpForwarding no
+          MaxAuthTries 3
+      notify: Restart SSH
 
     - name: Load WireGuard secrets from SOPS
       community.sops.load_vars:
         file: vars/secrets.sops.yaml
 
-    - name: Deploy server private key
-      ansible.builtin.copy:
-        content: "{{ wg_server_private_key }}\n"
-        dest: /etc/wireguard/server_private.key
-        mode: '0600'
-      no_log: true
-      notify: Sync WireGuard config
-
-    - name: Deploy server public key
-      ansible.builtin.copy:
-        content: "{{ wg_server_public_key }}\n"
-        dest: /etc/wireguard/server_public.key
-        mode: '0644'
-
-    - name: Deploy wg0.conf
+    - name: Deploy wg0.conf (without PostUp/PostDown iptables)
       ansible.builtin.copy:
         dest: "/etc/wireguard/{{ wg_interface }}.conf"
         mode: '0600'
@@ -53,13 +137,14 @@
           Address = {{ wg_server_address }}
           ListenPort = {{ wg_port }}
           PrivateKey = {{ wg_server_private_key }}
-          PostUp = iptables -t nat -A POSTROUTING -o {{ wan_interface }} -j MASQUERADE
-          PostDown = iptables -t nat -D POSTROUTING -o {{ wan_interface }} -j MASQUERADE
           {% for client in wg_clients %}
 
           # {{ client.name }}
           [Peer]
           PublicKey = {{ client.public_key }}
+          {% if client.preshared_key is defined %}
+          PresharedKey = {{ client.preshared_key }}
+          {% endif %}
           AllowedIPs = {{ client.allowed_ips }}
           {% endfor %}
       no_log: true
@@ -71,11 +156,17 @@
         enabled: true
         state: started
 
-    - name: Show server public key (for client config)
-      ansible.builtin.debug:
-        msg: "Server Public Key: {{ wg_server_public_key }}"
-
   handlers:
+    - name: Reload nftables
+      ansible.builtin.systemd:
+        name: nftables
+        state: reloaded
+
+    - name: Restart SSH
+      ansible.builtin.systemd:
+        name: ssh
+        state: restarted
+
     - name: Sync WireGuard config
       ansible.builtin.shell:
         cmd: "wg syncconf {{ wg_interface }} <(wg-quick strip {{ wg_interface }})"
