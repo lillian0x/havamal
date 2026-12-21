@@ -32,7 +32,45 @@
         content: |
           apiVersion: audit.k8s.io/v1
           kind: Policy
+          omitStages:
+            - "RequestReceived"
           rules:
+            - level: None
+              users: ["system:kube-proxy"]
+              verbs: ["watch"]
+              resources:
+                - group: ""
+                  resources: ["endpoints", "services", "services/status"]
+            - level: None
+              nonResourceURLs:
+                - /healthz*
+                - /readyz*
+                - /livez*
+                - /version
+                - /swagger*
+            - level: None
+              verbs: ["get", "list", "watch"]
+              resources:
+                - group: ""
+                  resources: ["events"]
+            # 2. Secret や ConfigMap の変更・アクセスは Metadata で記録
+            # （※ RequestResponse にすると Secret の平文がログに残るため注意）
+            - level: Metadata
+              resources:
+                - group: ""
+                  resources: ["secrets", "configmaps"]
+            # 3. 認証・認可（RBAC）の変更はリクエスト内容も含めて記録
+            - level: Request
+              verbs: ["create", "update", "patch", "delete"]
+              resources:
+                - group: "rbac.authorization.k8s.io"
+                  resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+
+            # 4. その他の変更操作（create/update/patch/delete）は Request で記録
+            - level: Request
+              verbs: ["create", "update", "patch", "delete"]
+
+            # 5. 上記に当てはまらない残りの操作は Metadata で記録
             - level: Metadata
       register: k3s_audit_config
 
