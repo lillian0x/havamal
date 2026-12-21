@@ -1,0 +1,38 @@
+- name: Harden SSH configuration on existing k3s masters
+  hosts: k3s_servers
+  become: true
+  serial: 1  # 3台同時にロックアウトされるのを防ぐため1台ずつ実行
+
+  tasks:
+    - name: Ensure sshd_config.d directory exists
+      file:
+        path: /etc/ssh/sshd_config.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Deploy SSH hardening drop-in config
+      copy:
+        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          X11Forwarding no
+          MaxAuthTries 3
+      register: ssh_hardening_conf
+
+    - name: Validate sshd configuration before reload
+      command: /usr/sbin/sshd -t
+      changed_when: false
+      when: ssh_hardening_conf.changed
+
+    - name: Reload ssh service
+      systemd:
+        name: ssh
+        state: reloaded
+      when: ssh_hardening_conf.changed

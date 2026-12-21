@@ -114,6 +114,7 @@
       systemd:
         name: keepalived
         state: restarted
+
 - name: 2. Setup k3s HA Cluster (Init & Join)
   hosts: k3s_servers
   become: true
@@ -215,6 +216,7 @@
           {% endif %}
           token: "{{ k3s_token }}"
       register: k3s_config
+      no_log: true
 
     - name: Check if k3s is already installed
       stat:
