@@ -1,19 +1,25 @@
-- name: Manage existing RustFS and NFS server VM
+- name: Manage and harden existing RustFS and NFS server VM
   hosts: rustfs_nodes
   become: true
 
   vars:
-    nfs_export_line: "/mnt/hdd 192.168.10.0/24(rw,sync,no_subtree_check,no_root_squash)"
+    nfs_export_line: "/mnt/hdd 192.168.10.0/24(rw,sync,no_subtree_check,root_squash)"
+    rustfs_user: rustfs
+    rustfs_group: rustfs
     rustfs_bin_path: /usr/local/bin/rustfs
     rustfs_data_dir: /data/rustfs0
     rustfs_log_dir: /var/log/rustfs
     rustfs_port: 9000
     rustfs_console_port: 9001
     rustfs_pkg_url: "https://dl.rustfs.com/artifacts/rustfs/release/rustfs-linux-x86_64-gnu-latest.zip"
+    rustfs_pkg_checksum: ""
+    ssh_allowed_subnet: "192.168.0.0/24"
+    storage_allowed_subnet: "192.168.10.0/24"
 
   handlers:
     - name: Reload NFS exports
       ansible.builtin.command: exportfs -ra
+      changed_when: true
 
     - name: Reload systemd and restart rustfs
       ansible.builtin.systemd:
@@ -21,27 +27,51 @@
         daemon_reload: true
         state: restarted
 
+    - name: Validate and reload sshd
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
+
+    - name: Reload sysctl
+      ansible.builtin.command: sysctl --system
+      changed_when: true
+
   tasks:
     - name: Load RustFS secrets from SOPS
       community.sops.load_vars:
         file: vars/secrets.sops.yaml
+      no_log: true
 
-    - name: Ensure mount and log directories exist
+    - name: Ensure rustfs group exists
+      ansible.builtin.group:
+        name: "{{ rustfs_group }}"
+        system: true
+        state: present
+
+    - name: Ensure rustfs user exists
+      ansible.builtin.user:
+        name: "{{ rustfs_user }}"
+        group: "{{ rustfs_group }}"
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+        state: present
+
+    - name: Ensure mount points exist before mounting
       ansible.builtin.file:
-        path: "{{ item.path }}"
+        path: "{{ item }}"
         state: directory
-        mode: "{{ item.mode }}"
+        mode: "0755"
       loop:
-        - { path: /mnt/hdd, mode: "0750" }
-        - { path: "{{ rustfs_data_dir }}", mode: "0755" }
-        - { path: "{{ rustfs_log_dir }}", mode: "0755" }
+        - /mnt/hdd
+        - "{{ rustfs_data_dir }}"
 
     - name: Ensure btrfs HDD is mounted and persisted in /etc/fstab
       ansible.posix.mount:
         src: "UUID=d8948d5b-5735-48d2-acdc-81a1c61948e6"
         path: /mnt/hdd
         fstype: btrfs
-        opts: "defaults,compress=zstd,noatime"
+        opts: "defaults,compress=zstd,noatime,nodev,nosuid"
         dump: "0"
         passno: "0"
         state: mounted
@@ -51,18 +81,33 @@
         src: "UUID=fdbfb50d-00b5-4ce0-ba77-33268aeb32e8"
         path: "{{ rustfs_data_dir }}"
         fstype: xfs
-        opts: "defaults,noatime"
+        opts: "defaults,noatime,nodev,nosuid,noexec"
         dump: "0"
         passno: "2"
         state: mounted
 
-    - name: Ensure NFS server package is installed
+    - name: Enforce ownership and permissions after mounting
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /mnt/hdd, owner: "1000", group: "1000", mode: "0755" }
+        - { path: "{{ rustfs_data_dir }}", owner: "{{ rustfs_user }}", group: "{{ rustfs_group }}", mode: "0750" }
+        - { path: "{{ rustfs_log_dir }}", owner: "{{ rustfs_user }}", group: "{{ rustfs_group }}", mode: "0750" }
+
+    - name: Ensure NFS server and utility packages are installed
       ansible.builtin.apt:
-        name: nfs-kernel-server
+        name:
+          - nfs-kernel-server
+          - qemu-guest-agent
+          - ufw
         state: present
         update_cache: false
 
-    - name: Ensure /etc/exports contains the NFS share
+    - name: Ensure /etc/exports contains the hardened NFS share
       ansible.builtin.lineinfile:
         path: /etc/exports
         regexp: "^/mnt/hdd\\s+"
@@ -72,23 +117,44 @@
         mode: "0644"
       notify: Reload NFS exports
 
-    - name: Ensure nfs-kernel-server service is enabled and running
+    - name: Ensure core services are enabled and running
       ansible.builtin.service:
-        name: nfs-kernel-server
+        name: "{{ item }}"
         state: started
         enabled: true
+      loop:
+        - nfs-kernel-server
+        - qemu-guest-agent
 
-    - name: Ensure qemu-guest-agent package is installed
-      ansible.builtin.apt:
-        name: qemu-guest-agent
-        state: present
-        update_cache: false
+    - name: Configure UFW default policies
+      community.general.ufw:
+        direction: "{{ item.dir }}"
+        policy: "{{ item.policy }}"
+      loop:
+        - { dir: incoming, policy: deny }
+        - { dir: outgoing, policy: allow }
 
-    - name: Ensure qemu-guest-agent service is enabled and running
-      ansible.builtin.service:
-        name: qemu-guest-agent
-        state: started
-        enabled: true
+    - name: Allow SSH from management subnet
+      community.general.ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+        src: "{{ ssh_allowed_subnet }}"
+
+    - name: Allow NFS and RustFS from storage subnet
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+        src: "{{ storage_allowed_subnet }}"
+      loop:
+        - "2049"
+        - "{{ rustfs_port }}"
+        - "{{ rustfs_console_port }}"
+
+    - name: Enable UFW
+      community.general.ufw:
+        state: enabled
 
     - name: Check if RustFS binary already exists
       ansible.builtin.stat:
@@ -101,6 +167,95 @@
         state: present
         update_cache: false
       when: not rustfs_bin_stat.stat.exists
+
+    - name: Deploy hardened sshd drop-in config
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+        validate: "sshd -t -f %s"
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          ChallengeResponseAuthentication no
+          PubkeyAuthentication yes
+          AuthenticationMethods publickey
+          X11Forwarding no
+          AllowTcpForwarding no
+          AllowAgentForwarding no
+          PermitEmptyPasswords no
+          MaxAuthTries 3
+          ClientAliveInterval 300
+          ClientAliveCountMax 2
+      notify: Validate and reload sshd
+
+    - name: Deploy hardened sysctl config
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # IPスプーフィング防止 (リバースパスフィルタ)
+          net.ipv4.conf.all.rp_filter = 1
+          net.ipv4.conf.default.rp_filter = 1
+
+          # ICMPリダイレクトの送受信を無効化
+          net.ipv4.conf.all.accept_redirects = 0
+          net.ipv4.conf.default.accept_redirects = 0
+          net.ipv6.conf.all.accept_redirects = 0
+          net.ipv6.conf.default.accept_redirects = 0
+          net.ipv4.conf.all.send_redirects = 0
+          net.ipv4.conf.default.send_redirects = 0
+
+          # ソースルーティングの無効化
+          net.ipv4.conf.all.accept_source_route = 0
+          net.ipv4.conf.default.accept_source_route = 0
+          net.ipv6.conf.all.accept_source_route = 0
+          net.ipv6.conf.default.accept_source_route = 0
+
+          # SYNフラッド攻撃対策
+          net.ipv4.tcp_syncookies = 1
+
+          # 不審なパケットのログ記録
+          net.ipv4.conf.all.log_martians = 1
+          net.ipv4.conf.default.log_martians = 1
+
+          # IPフォワーディングの無効化 (ルーター用途でないため)
+          net.ipv4.ip_forward = 0
+          net.ipv6.conf.all.forwarding = 0
+
+          # カーネル情報の隠蔽・ptrace制限
+          kernel.kptr_restrict = 2
+          kernel.dmesg_restrict = 1
+          kernel.yama.ptrace_scope = 1
+          kernel.unprivileged_bpf_disabled = 1
+          net.core.bpf_jit_harden = 2
+
+          # ハードリンク・シンボリックリンク保護
+          fs.protected_hardlinks = 1
+          fs.protected_symlinks = 1
+      notify: Reload sysctl
+
+    - name: Install unattended-upgrades
+      ansible.builtin.apt:
+        name:
+          - unattended-upgrades
+          - apt-listchanges
+        state: present
+        update_cache: false
+
+    - name: Enable unattended-upgrades auto config
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
 
     - name: Download and install RustFS binary
       when: not rustfs_bin_stat.stat.exists
@@ -115,7 +270,8 @@
           ansible.builtin.get_url:
             url: "{{ rustfs_pkg_url }}"
             dest: "{{ rustfs_tmp.path }}/rustfs.zip"
-            mode: "0644"
+            checksum: "{{ rustfs_pkg_checksum if rustfs_pkg_checksum | length > 0 else omit }}"
+            mode: "0600"
 
         - name: Extract RustFS archive
           ansible.builtin.unarchive:
@@ -135,6 +291,8 @@
           ansible.builtin.copy:
             src: "{{ rustfs_found.files[0].path }}"
             dest: "{{ rustfs_bin_path }}"
+            owner: root
+            group: root
             mode: "0755"
             remote_src: true
           notify: Reload systemd and restart rustfs
@@ -148,40 +306,65 @@
     - name: Deploy RustFS systemd unit file
       ansible.builtin.copy:
         dest: /etc/systemd/system/rustfs.service
+        owner: root
+        group: root
         mode: "0644"
         content: |
           [Unit]
           Description=RustFS Object Storage Server
           Documentation=https://rustfs.com/docs/
-          After=network-online.target
+          After=network-online.target local-fs.target
           Wants=network-online.target
+          RequiresMountsFor={{ rustfs_data_dir }}
+
           [Service]
           Type=notify
           NotifyAccess=main
-          User=root
-          Group=root
-          WorkingDirectory=/usr/local
-          EnvironmentFile=-/etc/default/rustfs
+          User={{ rustfs_user }}
+          Group={{ rustfs_group }}
+          WorkingDirectory={{ rustfs_data_dir }}
+          EnvironmentFile=/etc/default/rustfs
           ExecStart={{ rustfs_bin_path }}
           LimitNOFILE=1048576
           LimitNPROC=32768
           TasksMax=infinity
           Restart=always
           RestartSec=10s
-          OOMScoreAdjust=-1000
           SendSIGKILL=no
           TimeoutStartSec=30s
           TimeoutStopSec=30s
+
+          # Hardening options
           NoNewPrivileges=true
+          ProtectSystem=strict
+          ReadWritePaths={{ rustfs_data_dir }} {{ rustfs_log_dir }}
           ProtectHome=true
           PrivateTmp=true
           PrivateDevices=true
           ProtectClock=true
           ProtectKernelTunables=true
           ProtectKernelModules=true
+          ProtectKernelLogs=true
           ProtectControlGroups=true
           RestrictSUIDSGID=true
           RestrictRealtime=true
+          RestrictNamespaces=true
+          LockPersonality=true
+          CapabilityBoundingSet=
+          AmbientCapabilities=
+
+          # Additional Hardening options
+          UMask=0027
+          RemoveIPC=true
+          ProtectHostname=true
+          ProtectProc=invisible
+          ProcSubset=pid
+          MemoryDenyWriteExecute=true
+          RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+          SystemCallArchitectures=native
+          SystemCallFilter=@system-service
+          SystemCallFilter=~@privileged @resources
+
           [Install]
           WantedBy=multi-user.target
       notify: Reload systemd and restart rustfs
@@ -189,7 +372,9 @@
     - name: Deploy /etc/default/rustfs
       ansible.builtin.copy:
         dest: /etc/default/rustfs
-        mode: "0600"
+        owner: root
+        group: "{{ rustfs_group }}"
+        mode: "0640"
         content: |
           RUSTFS_ACCESS_KEY={{ RUSTFS_ACCESS_KEY }}
           RUSTFS_SECRET_KEY={{ RUSTFS_SECRET_KEY }}
