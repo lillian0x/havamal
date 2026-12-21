@@ -12,8 +12,19 @@
         name:
           - tar
           - ca-certificates
+          - unattended-upgrades
         state: present
         update_cache: true
+
+    - name: Enable automatic security updates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
 
     - name: Create dedicated blocky system group
       ansible.builtin.group:
