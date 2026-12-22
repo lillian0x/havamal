@@ -10,7 +10,6 @@ resource "proxmox_virtual_environment_container" "wireguard" {
 
   memory {
     dedicated = 256
-    swap      = 512
   }
 
   disk {
