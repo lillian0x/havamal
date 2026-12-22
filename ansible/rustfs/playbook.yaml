@@ -134,14 +134,17 @@
         - { dir: incoming, policy: deny }
         - { dir: outgoing, policy: allow }
 
-    - name: Allow SSH from management subnet
+    - name: Allow SSH and RustFS Console from management subnet
       community.general.ufw:
         rule: allow
-        port: "22"
+        port: "{{ item }}"
         proto: tcp
         src: "{{ ssh_allowed_subnet }}"
+      loop:
+        - "22"
+        - "{{ rustfs_console_port }}"
 
-    - name: Allow NFS and RustFS from storage subnet
+    - name: Allow NFS and RustFS API from storage subnet
       community.general.ufw:
         rule: allow
         port: "{{ item }}"
@@ -150,7 +153,6 @@
       loop:
         - "2049"
         - "{{ rustfs_port }}"
-        - "{{ rustfs_console_port }}"
 
     - name: Enable UFW
       community.general.ufw:
