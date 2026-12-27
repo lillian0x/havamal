@@ -3,8 +3,8 @@
 OpenTofu configuration for managing VMs and LXC containers on a Proxmox VE host, using the [bpg/proxmox](https://github.com/bpg/terraform-provider-proxmox) provider.
 
 > [!WARNING]
-> This is a personal learning projoct.
-> Not intended for production use, so Use at your own risk.
+> This is a personal learning project.
+> Not intended for production use, so use at your own risk.
 
 ## Managed resources
 
@@ -15,10 +15,10 @@ OpenTofu configuration for managing VMs and LXC containers on a Proxmox VE host,
 | VM  | 102 | k3s-master-1 | k3s control plane |
 | VM  | 104 | nfs-host      | RustFS / NFS storage host |
 | VM  | 105 | llm           | LLM workloads (GPU passthrough) |
-| VM  | 108 | k3s-maser-2  | k3s control plane |
+| VM  | 108 | k3s-master-2  | k3s control plane |
 | VM  | 110 | k3s-master-3  | k3s control plane |
 | LXC | 106 | wireguard     | VPN |
-| LXC | 107 | bloky         | DNS / Ad blocking |
+| LXC | 107 | blocky         | DNS / Ad blocking |
 
 ## Requirements
 
