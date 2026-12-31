@@ -1,10 +1,11 @@
 wg_clients:
-    - name: ENC[AES256_GCM,data:FdL2xTk=,iv:ETuOtO4TNHxK8SPWKoNJ9QxE3w+EVRBokyWJMRdYYrQ=,tag:6FLVrP87Gu2Yxzd92gtgrQ==,type:str]
+    - name: ENC[AES256_GCM,data:zOxZjOg5/Q==,iv:wzGViZErPA8KFg7vaYl7us03SANPJFNjRb82Eg04njQ=,tag:QifMjURJSO394appVuVTXA==,type:str]
       public_key: ENC[AES256_GCM,data:rmxTjzs8ee7joJpypzAYzuaKmR3OrE9nWVAPya2J7STgGK398/OtKyhZdfg=,iv:pD9I0JEIq7/IHs6MaptK1uAcmHQywC2iurtIKUUGq70=,tag:4JxOXVyaMMypQFlDzVWfRw==,type:str]
       preshared_key: ENC[AES256_GCM,data:uYI3dNu3cRlIQU+LN8e6me74mE2HfDgqDqdI1Sq1RJD+Dha3h44RwvmrvPo=,iv:e3HtKBi18uvlJT4G6HLTCigq55e0rlf3NFckjwlblaY=,tag:CDfd+DohIlv1gh/2WBTL+w==,type:str]
       allowed_ips: ENC[AES256_GCM,data:TA8AAc60QCFhI9E=,iv:2A4yZHPt90IeOMyZP/Y1x2tz2gBDelRKElrOBj1B42I=,tag:Du6uiB3iV309JB1B4z5tPw==,type:str]
-    - name: ENC[AES256_GCM,data:zzfgiWva,iv:tkFH4GjratT1tC5rP7IC1LAPxonoakJAyBgf3KRv1S8=,tag:8xYMr6zHJ4cmUw4BYIp6dw==,type:str]
+    - name: ENC[AES256_GCM,data:TSXot1GETIU=,iv:IXNmZFlZnczVy/Ur/zC2KnidI90bHiDHYht4IJZqARs=,tag:2Em4BXQ9bEwZvBP2OjlDcw==,type:str]
       public_key: ENC[AES256_GCM,data:7nzI3yCrlR84rgo4XPvhSBe4zfbtoHQVuGlW/CguzUtuk8AKcOt6qHVJBOQ=,iv:TNJWgkn/yRqjJyKJR5p0nvMx/iH+vWa2kjqs/dzzzYI=,tag:slCtKw7x/GGI2O/MY9AxJg==,type:str]
+      preshared_key: ENC[AES256_GCM,data:M6+X1sXoRTkgpX/MZwZlzfpEFQGLOHX+2mlgBHslEQKz2PlSRjFGds9UmzA=,iv:shRpSw4dsaTTScTjSXTOzTBio+6s9UaVD4RaAUn4D0o=,tag:t+FL+FQ0pIJbsQnSGa0pQQ==,type:str]
       allowed_ips: ENC[AES256_GCM,data:lUoTpPwQqMjsslQ=,iv:gZGy1g/7PJAX86/Cp0B+wpGfYT7C+d1l96AOCiTgzw0=,tag:ItMnjmd4h0vOTRk2AnWzZw==,type:str]
     - name: ENC[AES256_GCM,data:frridaMdwJvU,iv:bVZxdyQS/2gkvneetvda0hpbvn9uuXtCj0WRTUXEf40=,tag:jzYnIKhJVQJAkGwd1HAtdQ==,type:str]
       public_key: ENC[AES256_GCM,data:MG4GXIu0Ag1PKbKbqn/tgHocAnoagcmNvJj7225fDfSCWsJWvFq5HR5ZwEA=,iv:2Q4WFcOX4WxtwzacDNs2EyxLzGzZbnsB1Q0/bYuq/8g=,tag:+JsWattwliOJhSAJCIKC6g==,type:str]
@@ -30,7 +31,7 @@ sops:
             5PDjbEH8oJZV4JVlUey/DU3BJKyZZL2EX7X0gY2lRsOoXGfsMn5I/Q==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1xcg9rj27dc8wn39jttvnu55vl4sg08zppsm59409f0x0hn0tvs2q89zgc0
-    lastmodified: "2026-12-31T07:16:54Z"
-    mac: ENC[AES256_GCM,data:eUiPNE90e839U4VoWnUadDR4OrVsDzDYVCMFPvyphQcT96I/BDVlAgTUzdSR6N14QI0K5YhZOscRtmLQDvyKq1048l+IxUPzRt8FgELpzFulqi/wfnbzNnR9rE2OcUi7AGfZ5oAuY8V6nHQot7TVyOQN6upRRSoVI2ANORFs/ts=,iv:MqnmsKOp3HlgsXQ/9fbZGD9j9bC2SlK6RPiFnjzYngU=,tag:ha21o02yf4IgldeYsPTZow==,type:str]
+    lastmodified: "2026-12-31T07:50:03Z"
+    mac: ENC[AES256_GCM,data:o50Eilk1gGEPeLoYtB89IWceCp7Znv0QHfHQ4YkkKfuSRquK3LE9T1+duh1ReIy0c5puq4e/qix1ChPS+dWogCY6IHpv91rmWJwCevrr8LeXt5BhpwB97NN4l2UagFNAxOfBqGnp930gzVX9eit8u3eR5uJswlUBtEcG9NZbR+c=,iv:n6cMml/ecm3N7aU0P9wZnVU74hbmtLNti32tuGT5puw=,tag:Wet7FY+NvRvnJAaXrUKaMg==,type:str]
     unencrypted_suffix: _unencrypted
     version: 3.13.3
