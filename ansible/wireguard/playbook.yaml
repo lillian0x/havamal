@@ -1,8 +1,6 @@
 - name: Setup and Harden native WireGuard on Debian LXC (nftables only)
   hosts: wireguard
   become: true
-  vars_files:
-    - vars/clients.yaml
   vars:
     wg_interface: "wg0"
     wg_port: 51820
@@ -79,6 +77,8 @@
               }
 
               chain forward {
+                  tcp flags syn tcp option maxseg size set rt mtu
+
                   type filter hook forward priority filter; policy drop;
 
                   ct state established,related accept
@@ -122,11 +122,16 @@
           AllowAgentForwarding no
           AllowTcpForwarding no
           MaxAuthTries 3
+        validate: "/usr/sbin/sshd -t -f %s"
       notify: Restart SSH
 
     - name: Load WireGuard secrets from SOPS
       community.sops.load_vars:
-        file: vars/secrets.sops.yaml
+        file: "{{ item }}"
+      loop:
+        - vars/secrets.sops.yaml
+        - vars/clients.sops.yaml
+      no_log: true
 
     - name: Deploy wg0.conf (without PostUp/PostDown iptables)
       ansible.builtin.copy:
